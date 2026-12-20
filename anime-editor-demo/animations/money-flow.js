@@ -1,19 +1,12 @@
-// Gallery placeholder for the money-flow component: inflow / outflow / net
-// bars whose value transitions are tweened through proxy objects.
+// Money flow, mirroring the app's MarketFlowView: one horizontal bar per
+// sector group, four modes (Net / Inflow / Outflow / Gross), the app's VIZ inks
+// (up green, down red, muted grey), a centred signed axis in Net mode and a
+// single-sided magnitude axis otherwise. Values are the proxy-tweened part; the
+// app itself uses ECharts' native update animation with the same timing.
 //
-// Mirrors the final app money-flow animation:
-// - 300ms cubicOut update tween (written as `out(3)` below)
-// - leading-edge coalescing gate with a 300ms window: the first update tweens
-//   at once, updates inside the window only replace the newest target, and one
-//   trailing tween runs to that newest target when the window closes
-// - stable datum ids (inflow / outflow / net) so bars match across ticks
-// - prefers-reduced-motion -> duration 0, tracked by a live matchMedia listener
-//
-// App constants: UPDATE_TWEEN_MS = 300 (cubicOut), COALESCE_WINDOW_MS = 300.
-// The tween duration stays the literal 300 in animate() so the editor can save
-// it; the window constant drives the gate timer.
-//
-// Superseded tweens are still cancelled before a new one starts.
+// App constants: UPDATE_TWEEN_MS = 300 (cubicOut), COALESCE_WINDOW_MS = 300,
+// FLOW_AXIS_PAD = 1.25. The tween duration stays a literal 300 in animate() so
+// the editor can save it; the window constant drives the gate timer.
 import { animate } from "animejs";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -24,27 +17,64 @@ const el = (name, attrs = {}) => {
   return node;
 };
 
-const ROWS = [
-  { key: "inflow", label: "Inflow", y: 16, ink: "#5EEAD4" },
-  { key: "outflow", label: "Outflow", y: 52, ink: "#FB7185" },
-  { key: "net", label: "Net", y: 88, ink: "#7DD3FC" },
+// ---- geometry --------------------------------------------------------------
+const W = 560;
+const H = 258;
+const PLOT_L = 138;
+const PLOT_R = 488;
+const ROW_TOP = 46;
+const ROW_PITCH = 26;
+const BAR_H = 12;
+const AXIS_Y = 232;
+
+// ---- inks, same tokens as the app (VIZ_UP / VIZ_DOWN / VIZ_MUTED / VIZ_TEXT / VIZ_GRID)
+const UP = "#26A269";
+const DOWN = "#D9485F";
+const MUTED = "#9AA4B2";
+const TEXT = "#EAECEF";
+const GRID = "#2A303B";
+
+const MODES = [
+  { id: "net", label: "Net" },
+  { id: "inflow", label: "Inflow" },
+  { id: "outflow", label: "Outflow" },
+  { id: "gross", label: "Gross" },
 ];
 
-// Stable datum ids: bars are matched by these, never by DOM index.
-const DATUM_IDS = ROWS.map((row) => row.key);
-
-// Deterministic sample values, in ₹ lakh. net = inflow - outflow.
-const VALUE_SETS = [
-  { inflow: 82, outflow: 54, net: 28 },
-  { inflow: 63, outflow: 77, net: -14 },
-  { inflow: 91, outflow: 38, net: 53 },
+// Sector legs in Rs crore: advancers' turnover and decliners' turnover (the
+// app's `positive` / `negative` legs). signedTurnover = positive - negative.
+const SECTORS = [
+  { id: "Technology Services", positive: 61.4, negative: 22.8 },
+  { id: "Finance", positive: 34.1, negative: 45.6 },
+  { id: "Communications", positive: 28.7, negative: 19.2 },
+  { id: "Producer Manufacturing", positive: 16.5, negative: 21.9 },
+  { id: "Electronic Technology", positive: 14.2, negative: 9.6 },
+  { id: "Health Technology", positive: 9.8, negative: 12.4 },
+  { id: "Consumer Non-Durables", positive: 7.1, negative: 5.3 },
+  { id: "Energy Minerals", positive: 4.6, negative: 6.9 },
 ];
 
 const UPDATE_TWEEN_MS = 300;
 const COALESCE_WINDOW_MS = UPDATE_TWEEN_MS;
-const SCALE_MAX = 100;
-const TRACK_X = 64;
-const TRACK_W = 180;
+const FLOW_AXIS_PAD = 1.25;
+
+const modeValue = (mode, sector) => {
+  if (mode === "net") return sector.positive - sector.negative;
+  if (mode === "inflow") return sector.positive;
+  if (mode === "outflow") return sector.negative;
+  return sector.positive + sector.negative;
+};
+const modeInk = (mode, value) => {
+  if (mode === "inflow") return UP;
+  if (mode === "outflow") return DOWN;
+  if (mode === "gross") return MUTED;
+  return value >= 0 ? UP : DOWN;
+};
+const fmtCr = (value, signed) => {
+  const abs = Math.abs(value).toFixed(1);
+  if (!signed) return `\u20b9${abs} Cr`;
+  return `${value < 0 ? "-" : "+"}\u20b9${abs} Cr`;
+};
 
 export function mountMoneyFlow(container) {
   container.replaceChildren();
@@ -57,45 +87,64 @@ export function mountMoneyFlow(container) {
 
   const svgEl = el("svg", {
     class: "money-flow-chart",
-    viewBox: "0 0 320 112",
-    width: 320,
-    height: 112,
+    viewBox: `0 0 ${W} ${H}`,
+    width: W,
+    height: H,
     role: "img",
-    "aria-label": "Money flow bars: inflow, outflow and net",
+    "aria-label": "Money flow by sector: net, inflow, outflow or gross turnover",
   });
 
-  // datum id -> its DOM parts, so a tick updates the same bar it updated before.
-  const datum = new Map();
+  // ---- static chrome --------------------------------------------------------
+  const axisG = el("g", { class: "mf-axis" });
+  axisG.appendChild(el("line", { x1: PLOT_L, x2: PLOT_R, y1: AXIS_Y, y2: AXIS_Y, stroke: GRID, "stroke-width": 1 }));
+  svgEl.appendChild(axisG);
 
-  for (const row of ROWS) {
-    const group = el("g", { "data-datum-id": row.key });
+  const zeroLine = el("line", { x1: PLOT_L, x2: PLOT_L, y1: ROW_TOP - 18, y2: AXIS_Y, stroke: GRID, "stroke-width": 1, "stroke-dasharray": "2 4" });
+  svgEl.appendChild(zeroLine);
 
-    const label = el("text", { class: "mf-label", x: 4, y: row.y + 11 });
-    label.textContent = row.label;
-    group.appendChild(label);
+  const axisLabels = [0, 1, 2].map((i) => {
+    const t = el("text", { class: "mf-axis-label", y: AXIS_Y + 16, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle" });
+    axisG.appendChild(t);
+    return t;
+  });
 
-    group.appendChild(el("rect", { class: "mf-track", x: TRACK_X, y: row.y, width: TRACK_W, height: 10, rx: 2 }));
-
-    const fill = el("rect", { class: "mf-fill", x: TRACK_X, y: row.y, width: 0, height: 10, rx: 2, fill: row.ink });
-    fill.dataset.value = "0.00";
-    group.appendChild(fill);
-
-    const value = el("text", { class: "mf-value", x: 318, y: row.y + 11, "text-anchor": "end" });
-    value.textContent = "0.0 L";
-    group.appendChild(value);
-
-    svgEl.appendChild(group);
-    datum.set(row.key, { row, fill, value });
-  }
-
+  // ---- one row per sector, keyed by stable datum id -------------------------
+  const rowParts = new Map();
+  const rowsG = el("g", { class: "mf-rows" });
+  SECTORS.forEach((sector, i) => {
+    const group = el("g", { "data-datum-id": sector.id, transform: `translate(0 ${ROW_TOP + i * ROW_PITCH})` });
+    const label = el("text", { class: "mf-label", x: 8, y: BAR_H - 1 });
+    label.textContent = sector.id;
+    const bar = el("rect", { class: "mf-fill", x: PLOT_L, y: 0, width: 0, height: BAR_H, rx: 3 });
+    bar.dataset.value = "0.0";
+    const value = el("text", { class: "mf-value", y: BAR_H - 1 });
+    value.textContent = "";
+    group.append(label, bar, value);
+    rowsG.appendChild(group);
+    rowParts.set(sector.id, { group, bar, value });
+  });
+  svgEl.appendChild(rowsG);
   figure.appendChild(svgEl);
 
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "mf-next";
-  button.textContent = "Next values";
-  figure.appendChild(button);
-
+  // ---- controls -------------------------------------------------------------
+  const controls = document.createElement("div");
+  controls.className = "mf-controls";
+  const modeButtons = MODES.map((mode) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mf-mode";
+    b.dataset.mode = mode.id;
+    b.textContent = mode.label;
+    b.setAttribute("aria-pressed", "false");
+    controls.appendChild(b);
+    return b;
+  });
+  const nextButton = document.createElement("button");
+  nextButton.type = "button";
+  nextButton.className = "mf-next";
+  nextButton.textContent = "Next values";
+  controls.appendChild(nextButton);
+  figure.appendChild(controls);
   container.appendChild(figure);
 
   // ---- reduced motion: live matchMedia listener ----------------------------
@@ -110,30 +159,42 @@ export function mountMoneyFlow(container) {
     syncReducedMotion();
   });
 
-  // ---- drawn state, keyed by stable datum id ------------------------------
-  const current = new Map(DATUM_IDS.map((id) => [id, 0]));
+  // ---- drawn state ----------------------------------------------------------
+  let mode = "net";
+  let order = SECTORS.map((s) => s.id);
+  const current = new Map(SECTORS.map((s) => [s.id, 0]));
+  let axisExtent = 1;
 
-  function barWidth(value) {
-    return (Math.max(0, Math.min(SCALE_MAX, Math.abs(value))) / SCALE_MAX) * TRACK_W;
-  }
-
-  function paintBars() {
-    for (const id of ["inflow", "outflow"]) {
-      const part = datum.get(id);
+  function paint() {
+    const signed = mode === "net";
+    const zeroX = signed ? (PLOT_L + PLOT_R) / 2 : PLOT_L;
+    const span = PLOT_R - zeroX;
+    for (const id of order) {
+      const part = rowParts.get(id);
       const value = current.get(id);
-      part.fill.setAttribute("width", barWidth(value).toFixed(2));
-      part.fill.dataset.value = value.toFixed(2);
-      part.value.textContent = `${value.toFixed(1)} L`;
+      const px = zeroX + (value / axisExtent) * span;
+      const x = Math.min(zeroX, px);
+      const width = Math.abs(px - zeroX);
+      part.bar.setAttribute("x", x.toFixed(2));
+      part.bar.setAttribute("width", Math.max(0, width).toFixed(2));
+      part.bar.setAttribute("fill", modeInk(mode, value));
+      part.bar.dataset.value = value.toFixed(2);
+      const right = value >= 0;
+      part.value.setAttribute("x", (right ? px + 6 : px - 6).toFixed(2));
+      part.value.setAttribute("text-anchor", right ? "start" : "end");
+      part.value.textContent = fmtCr(value, signed);
     }
-  }
-
-  function paintNet() {
-    const part = datum.get("net");
-    const value = current.get("net");
-    part.fill.setAttribute("width", barWidth(value).toFixed(2));
-    part.fill.setAttribute("fill", value < 0 ? "#FB7185" : "#7DD3FC");
-    part.fill.dataset.value = value.toFixed(2);
-    part.value.textContent = `${value < 0 ? "-" : ""}${Math.abs(value).toFixed(1)} L`;
+    zeroLine.setAttribute("x1", zeroX);
+    zeroLine.setAttribute("x2", zeroX);
+    const labels = signed
+      ? [fmtCr(-axisExtent, true), "\u20b90", fmtCr(axisExtent, true)]
+      : ["\u20b90", fmtCr(axisExtent / 2, false), fmtCr(axisExtent, false)];
+    axisLabels[0].setAttribute("x", signed ? zeroX - span : PLOT_L);
+    axisLabels[1].setAttribute("x", signed ? zeroX : PLOT_L + span / 2);
+    axisLabels[2].setAttribute("x", PLOT_R);
+    axisLabels.forEach((t, i) => {
+      t.textContent = labels[i];
+    });
   }
 
   // ---- proxy objects: the animated value draws on every assignment ---------
@@ -142,115 +203,140 @@ export function mountMoneyFlow(container) {
   let barsTo = new Map();
 
   const barsProxy = {
-    get value() {
+    get progress() {
       return barsProgress;
     },
-    set value(progress) {
+    set progress(progress) {
       barsProgress = progress;
-      for (const id of ["inflow", "outflow"]) {
-        const from = barsFrom.get(id);
-        const to = barsTo.get(id);
+      for (const [id, to] of barsTo) {
+        const from = barsFrom.get(id) ?? to;
         // Land exactly on the target at the end, not on a rounded lerp.
         current.set(id, progress >= 1 ? to : from + (to - from) * progress);
       }
-      paintBars();
+      paint();
     },
   };
 
-  let netProgress = 0;
-  let netFrom = 0;
-  let netTo = 0;
+  let axisProgress = 0;
+  let axisFrom = 1;
+  let axisTo = 1;
 
-  const netProxy = {
-    get value() {
-      return netProgress;
+  const axisProxy = {
+    get extent() {
+      return axisProgress;
     },
-    set value(progress) {
-      netProgress = progress;
-      current.set("net", progress >= 1 ? netTo : netFrom + (netTo - netFrom) * progress);
-      paintNet();
+    set extent(progress) {
+      axisProgress = progress;
+      axisExtent = progress >= 1 ? axisTo : axisFrom + (axisTo - axisFrom) * progress;
+      paint();
     },
   };
 
   let barsAnimation;
-  let netAnimation;
+  let axisAnimation;
   let barsRuns = 0;
-  let netRuns = 0;
-  let step = 0;
+  let axisRuns = 0;
   let gateTimer = 0;
-  let pendingStep = null;
+  let pending = null;
 
-  // One leading tween per animation id; a newer transition cancels it.
-  function startTransition(stepIndex) {
-    const next = VALUE_SETS[stepIndex];
+  function apply(nextMode) {
+    mode = nextMode;
+    figure.dataset.mode = mode;
+    modeButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
 
-    barsFrom = new Map([["inflow", current.get("inflow")], ["outflow", current.get("outflow")]]);
-    barsTo = new Map([["inflow", next.inflow], ["outflow", next.outflow]]);
-    netFrom = current.get("net");
-    netTo = next.net;
+    const values = SECTORS.map((s) => modeValue(mode, s));
+    const maxAbs = Math.max(1, ...values.map((v) => Math.abs(v)));
+    axisFrom = axisExtent;
+    axisTo = maxAbs * FLOW_AXIS_PAD;
+    barsFrom = new Map(SECTORS.map((s) => [s.id, current.get(s.id)]));
+    barsTo = new Map(SECTORS.map((s, i) => [s.id, values[i]]));
+    order = SECTORS.map((s, i) => ({ id: s.id, v: Math.abs(values[i]) }))
+      .sort((a, b) => b.v - a.v)
+      .map((r) => r.id);
+    order.forEach((id, i) => {
+      rowParts.get(id).group.setAttribute("transform", `translate(0 ${ROW_TOP + i * ROW_PITCH})`);
+    });
 
     barsAnimation?.cancel();
-    netAnimation?.cancel();
+    axisAnimation?.cancel();
     barsProgress = 0;
-    netProgress = 0;
+    axisProgress = 0;
 
     barsAnimation = animate(barsProxy, {
       id: "money flow bars",
-      value: [0, 1],
+      progress: { from: 0, to: 1 },
       duration: 300, // UPDATE_TWEEN_MS, cubicOut
       ease: "out(3)",
     });
-
-    netAnimation = animate(netProxy, {
-      id: "money flow net",
-      value: [0, 1],
-      duration: 300, // UPDATE_TWEEN_MS, cubicOut
+    axisAnimation = animate(axisProxy, {
+      id: "money flow axis",
+      extent: { from: 0, to: 1 },
+      duration: 300,
       ease: "out(3)",
     });
 
     // Reduced motion: keep the call (and its editor row) but play it at once.
     if (reducedMotion) {
       barsAnimation.stretch(0);
-      netAnimation.stretch(0);
+      axisAnimation.stretch(0);
     }
 
     barsRuns += 1;
-    netRuns += 1;
-    figure.dataset.targetStep = String(stepIndex);
+    axisRuns += 1;
     figure.dataset.barsRuns = String(barsRuns);
-    figure.dataset.netRuns = String(netRuns);
+    figure.dataset.axisRuns = String(axisRuns);
   }
 
-  // ---- leading-edge coalescing gate ---------------------------------------
+  // ---- leading-edge coalescing gate ----------------------------------------
   // First update: tween now, open one 300ms window. Updates inside the window
   // only replace the newest target. When the window closes, one trailing tween
   // runs to that newest target.
-  function requestTransition(stepIndex) {
-    figure.dataset.requestedStep = String(stepIndex);
-
+  function request(modeId) {
+    figure.dataset.requestedMode = modeId;
     if (gateTimer) {
-      pendingStep = stepIndex;
-      figure.dataset.pendingStep = String(stepIndex);
+      pending = modeId;
+      figure.dataset.pendingMode = modeId;
       return;
     }
-
-    startTransition(stepIndex);
+    apply(modeId);
     figure.dataset.gate = "open";
     gateTimer = window.setTimeout(() => {
       gateTimer = 0;
       figure.dataset.gate = "closed";
-      if (pendingStep == null) return;
-      const queued = pendingStep;
-      pendingStep = null;
-      figure.dataset.pendingStep = "";
-      startTransition(queued);
+      if (pending == null) return;
+      const queued = pending;
+      pending = null;
+      figure.dataset.pendingMode = "";
+      apply(queued);
     }, COALESCE_WINDOW_MS);
   }
 
-  button.addEventListener("click", () => {
-    step = (step + 1) % VALUE_SETS.length;
-    requestTransition(step);
+  // ---- interactions ---------------------------------------------------------
+  modeButtons.forEach((b) => {
+    b.addEventListener("click", () => request(b.dataset.mode));
   });
 
-  requestTransition(0);
+  const NEXT_SETS = [
+    { flip: [0, 1, 3, 6], scale: 1.35 },
+    { flip: [2, 4, 5], scale: 0.8 },
+    { flip: [1, 7], scale: 1.1 },
+  ];
+  let nextIndex = 0;
+  nextButton.addEventListener("click", () => {
+    const set = NEXT_SETS[nextIndex % NEXT_SETS.length];
+    nextIndex += 1;
+    SECTORS.forEach((s, i) => {
+      if (set.flip.includes(i)) {
+        const p = s.positive;
+        s.positive = Math.round(s.negative * set.scale * 10) / 10;
+        s.negative = Math.round(p * 10) / 10;
+      } else {
+        s.positive = Math.round(s.positive * set.scale * 10) / 10;
+        s.negative = Math.round(s.negative * 10) / 10;
+      }
+    });
+    request(mode);
+  });
+
+  request("net");
 }
