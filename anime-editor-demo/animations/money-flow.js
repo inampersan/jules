@@ -18,14 +18,19 @@ const el = (name, attrs = {}) => {
 };
 
 // ---- geometry --------------------------------------------------------------
-const W = 560;
-const H = 258;
-const PLOT_L = 138;
-const PLOT_R = 488;
+// A wide label gutter keeps sector names clear of the bars, and a reserved
+// value column on the right keeps values clear of both.
+const W = 640;
+const H = 300;
+const PLOT_L = 190;
+const PLOT_R = 548;
+const VALUE_X = W - 8;
 const ROW_TOP = 46;
 const ROW_PITCH = 26;
 const BAR_H = 12;
-const AXIS_Y = 232;
+const AXIS_Y = ROW_TOP + 8 * ROW_PITCH + 8; // 262: below every sector row
+
+const truncate = (text, limit = 24) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text);
 
 // ---- inks, same tokens as the app (VIZ_UP / VIZ_DOWN / VIZ_MUTED / VIZ_TEXT / VIZ_GRID)
 const UP = "#26A269";
@@ -102,6 +107,18 @@ export function mountMoneyFlow(container) {
   const zeroLine = el("line", { x1: PLOT_L, x2: PLOT_L, y1: ROW_TOP - 18, y2: AXIS_Y, stroke: GRID, "stroke-width": 1, "stroke-dasharray": "2 4" });
   svgEl.appendChild(zeroLine);
 
+  // ---- up / down key -------------------------------------------------------
+  const keyG = el("g", { class: "mf-key" });
+  keyG.appendChild(el("rect", { x: 8, y: 8, width: 8, height: 8, rx: 2, fill: UP }));
+  const upKey = el("text", { class: "mf-key-label", x: 20, y: 16 });
+  upKey.textContent = "up";
+  keyG.appendChild(upKey);
+  keyG.appendChild(el("rect", { x: 62, y: 8, width: 8, height: 8, rx: 2, fill: DOWN }));
+  const downKey = el("text", { class: "mf-key-label", x: 74, y: 16 });
+  downKey.textContent = "down";
+  keyG.appendChild(downKey);
+  svgEl.appendChild(keyG);
+
   const axisLabels = [0, 1, 2].map((i) => {
     const t = el("text", { class: "mf-axis-label", y: AXIS_Y + 16, "text-anchor": i === 0 ? "start" : i === 2 ? "end" : "middle" });
     axisG.appendChild(t);
@@ -114,7 +131,7 @@ export function mountMoneyFlow(container) {
   SECTORS.forEach((sector, i) => {
     const group = el("g", { "data-datum-id": sector.id, transform: `translate(0 ${ROW_TOP + i * ROW_PITCH})` });
     const label = el("text", { class: "mf-label", x: 8, y: BAR_H - 1 });
-    label.textContent = sector.id;
+    label.textContent = truncate(sector.id);
     const bar = el("rect", { class: "mf-fill", x: PLOT_L, y: 0, width: 0, height: BAR_H, rx: 3 });
     bar.dataset.value = "0.0";
     const value = el("text", { class: "mf-value", y: BAR_H - 1 });
@@ -179,9 +196,9 @@ export function mountMoneyFlow(container) {
       part.bar.setAttribute("width", Math.max(0, width).toFixed(2));
       part.bar.setAttribute("fill", modeInk(mode, value));
       part.bar.dataset.value = value.toFixed(2);
-      const right = value >= 0;
-      part.value.setAttribute("x", (right ? px + 6 : px - 6).toFixed(2));
-      part.value.setAttribute("text-anchor", right ? "start" : "end");
+      // Reserved value column: the value never collides with the label or bar.
+      part.value.setAttribute("x", VALUE_X);
+      part.value.setAttribute("text-anchor", "end");
       part.value.textContent = fmtCr(value, signed);
     }
     zeroLine.setAttribute("x1", zeroX);

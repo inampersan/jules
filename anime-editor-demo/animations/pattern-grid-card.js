@@ -27,18 +27,22 @@ function mulberry32(seed) {
 }
 
 const SERIES_LENGTH = 240;
-const WINDOW = 20;
-const VIEW_W = 300;
-const VIEW_H = 120;
-const LEGEND_H = 16;
-const PADDING = 2;
+const WINDOW = 60;
+const VIEW_W = 960;
+const VIEW_H = 320;
+const LEGEND_H = 26;
+const PADDING = 6;
+const PRICE_GUTTER = 92;
+const PLOT_RIGHT = VIEW_W - PRICE_GUTTER;
+// A lagging MA may stretch the candle scale by at most 1.5 candle spans.
+const MA_SCALE_CAP = 1.5;
 
 const UP = "#FFFFFF";
 const DOWN = "#35598A";
 const MAS = [
   { period: 20, ink: "#7DD3FC", dash: "" },
   { period: 50, ink: "#8C9BAA", dash: "5 2" },
-  { period: 200, ink: "#C6D4E4", dash: "1 2" },
+  { period: 200, ink: "#B48CEA", dash: "1 2" },
 ];
 
 function buildSeries() {
@@ -69,6 +73,8 @@ function movingAverage(closes, period) {
   return values;
 }
 
+const priceLabel = (value) => Math.round(value).toLocaleString("en-IN");
+
 export function mountPatternGridCard(container) {
   container.replaceChildren();
 
@@ -78,24 +84,34 @@ export function mountPatternGridCard(container) {
   const closes = candles.map((c) => c.close);
   const averages = MAS.map((ma) => ({ ...ma, values: movingAverage(closes, ma.period) }));
 
-  // ---- price scale over the window candles only (MA lines may overshoot and
-  // are clamped when drawn, so a lagging MA200 cannot squash the candles) ----
-  const prices = [];
-  for (const candle of visible) prices.push(candle.high, candle.low);
-  let min = Math.min(...prices);
-  let max = Math.max(...prices);
-  if (max === min) max = min + 1;
-  const span = max - min;
-  min -= span * 0.06;
-  max += span * 0.06;
+  // ---- price scale: candles plus MA values, with a cap on how far a lagging
+  // MA may stretch the candle scale ------------------------------------------
+  const candleMin = Math.min(...visible.map((c) => c.low));
+  const candleMax = Math.max(...visible.map((c) => c.high));
+  const candleSpan = Math.max(1, candleMax - candleMin);
+  let min = candleMin;
+  let max = candleMax;
+  for (const average of averages) {
+    for (let i = start; i < average.values.length; i++) {
+      const value = average.values[i];
+      if (value == null) continue;
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  }
+  min = Math.max(min, candleMin - candleSpan * MA_SCALE_CAP);
+  max = Math.min(max, candleMax + candleSpan * MA_SCALE_CAP);
+  const scaleSpan = max - min;
+  min -= scaleSpan * 0.05;
+  max += scaleSpan * 0.05;
 
-  const plotTop = LEGEND_H + PADDING;
-  const plotBottom = VIEW_H - PADDING;
+  const plotTop = LEGEND_H + 8;
+  const plotBottom = VIEW_H - 18;
   const plotHeight = Math.max(1, plotBottom - plotTop);
-  const step = (VIEW_W - PADDING * 2) / visible.length;
+  const step = (PLOT_RIGHT - PADDING) / visible.length;
   const xFor = (index) => PADDING + (index - start + 0.5) * step;
   const yFor = (price) => plotTop + (1 - (price - min) / (max - min)) * plotHeight;
-  const bodyWidth = Math.max(1, Math.min(5, step * 0.55));
+  const bodyWidth = Math.max(1, Math.min(6, step * 0.55));
 
   const svgEl = el("svg", {
     class: "pattern-card-chart",
@@ -107,16 +123,27 @@ export function mountPatternGridCard(container) {
   });
   container.appendChild(svgEl);
 
-  // ---- legend --------------------------------------------------------------
+  // ---- legend + price key --------------------------------------------------
   const legend = el("g", { class: "card-legend" });
   averages.forEach((average, i) => {
-    const gx = 4 + i * 64;
-    legend.appendChild(el("line", { x1: gx, x2: gx + 10, y1: 6, y2: 6, stroke: average.ink, "stroke-width": 1.5, "stroke-dasharray": average.dash }));
-    const label = el("text", { class: "card-legend-label", x: gx + 13, y: 9 });
+    const gx = 6 + i * 70;
+    legend.appendChild(el("line", { x1: gx, x2: gx + 12, y1: 12, y2: 12, stroke: average.ink, "stroke-width": 1.5, "stroke-dasharray": average.dash }));
+    const label = el("text", { class: "card-legend-label", x: gx + 16, y: 16 });
     label.textContent = `MA${average.period}`;
     legend.appendChild(label);
   });
+  const key = el("text", { class: "card-key-label", x: VIEW_W - PADDING, y: 16, "text-anchor": "end" });
+  key.textContent = "white = up · steel = down";
+  legend.appendChild(key);
   svgEl.appendChild(legend);
+
+  // ---- min / max price labels ---------------------------------------------
+  const maxLabel = el("text", { class: "card-axis-label", x: VIEW_W - PADDING, y: plotTop + 8, "text-anchor": "end" });
+  maxLabel.textContent = priceLabel(max);
+  svgEl.appendChild(maxLabel);
+  const minLabel = el("text", { class: "card-axis-label", x: VIEW_W - PADDING, y: plotBottom, "text-anchor": "end" });
+  minLabel.textContent = priceLabel(min);
+  svgEl.appendChild(minLabel);
 
   // ---- candle wicks + bodies ----------------------------------------------
   visible.forEach((candle, i) => {
@@ -128,7 +155,7 @@ export function mountPatternGridCard(container) {
       "data-card-candle-wick": "",
       x1: center, x2: center,
       y1: yFor(candle.high), y2: yFor(candle.low),
-      stroke: ink, "stroke-width": 0.75,
+      stroke: ink, "stroke-width": 1,
     }));
     const openY = yFor(candle.open);
     const closeY = yFor(candle.close);
@@ -143,20 +170,26 @@ export function mountPatternGridCard(container) {
   });
 
   // ---- moving-average paths ------------------------------------------------
+  // Points outside the capped scale are skipped, not clamped flat: the path
+  // breaks and resumes where the MA re-enters the plot.
   for (const average of averages) {
     let d = "";
+    let pen = false;
     for (let i = start; i < average.values.length; i++) {
       const value = average.values[i];
-      if (value == null) continue;
-      const clamped = Math.max(min, Math.min(max, value));
-      d += `${d ? "L" : "M"}${xFor(i).toFixed(2)} ${yFor(clamped).toFixed(2)}`;
+      if (value == null || value < min || value > max) {
+        pen = false;
+        continue;
+      }
+      d += `${pen ? "L" : "M"}${xFor(i).toFixed(2)} ${yFor(value).toFixed(2)}`;
+      pen = true;
     }
     svgEl.appendChild(el("path", {
       "data-card-ma": average.period,
       d,
       fill: "none",
       stroke: average.ink,
-      "stroke-width": 1.25,
+      "stroke-width": 1.5,
       "stroke-linejoin": "round",
       "stroke-linecap": "round",
       "stroke-dasharray": average.dash || "none",

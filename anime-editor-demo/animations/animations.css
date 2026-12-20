@@ -13,7 +13,9 @@ body {
 .gallery {
   max-width: 1080px;
   margin: 0 auto;
-  padding: 40px 24px 80px;
+  /* Bottom padding keeps the controls clear of the editor's floating timeline,
+     which is fixed over the bottom 300px of the viewport. */
+  padding: 40px 24px 420px;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -30,24 +32,26 @@ body {
 }
 
 .gallery-section h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
-.gallery-section .section-note { margin: 0; color: #6f7b8a; font-size: 12px; }
+.gallery-section .section-note { margin: 0; color: #8c9baa; font-size: 12px; }
 .gallery-section .mount { margin-top: 16px; }
 
 /* ---- NIFTY candles ------------------------------------------------------ */
 .nifty-chart { display: block; overflow: visible; width: 720px; max-width: 100%; height: auto; }
 .nifty-chart .grid-line { stroke: #1d2330; stroke-width: 1; transform-box: fill-box; transform-origin: left center; }
 .nifty-chart .axis-label,
-.nifty-chart .legend-label { fill: #6f7b8a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.nifty-chart .legend-label { fill: #8c9baa; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .nifty-chart .legend-label { fill: #8c9baa; }
 .nifty-chart .candle,
 .nifty-chart .price-dot { transform-box: fill-box; transform-origin: bottom; }
-.nifty-chart .ma-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
 .nifty-chart .price-dot { transform-origin: center; }
 
 /* ---- Pattern grid card -------------------------------------------------- */
-.pattern-card-chart { display: block; overflow: visible; width: 300px; max-width: 100%; height: auto; }
+.pattern-card-chart { display: block; overflow: visible; width: 100%; max-width: 960px; height: auto; }
 .pattern-card-chart [data-card-candle-body] { transform-box: fill-box; transform-origin: center bottom; }
-.card-legend-label { fill: #6f7b8a; font: 9px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.card-legend-label,
+.card-axis-label,
+.card-key-label { fill: #9aa4b2; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.card-axis-label { fill: #8c9baa; }
 
 /* ---- Money flow --------------------------------------------------------- */
 .money-flow {
@@ -57,10 +61,11 @@ body {
   border: 1px solid #2a303b; /* VIZ_GRID */
   border-radius: 6px;
 }
-.money-flow-chart { display: block; overflow: visible; width: 560px; max-width: 100%; height: auto; }
+.money-flow-chart { display: block; overflow: visible; width: 100%; max-width: 640px; height: auto; }
 .mf-label { fill: #9aa4b2; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .mf-value { fill: #eaecf0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
-.mf-axis-label { fill: #6f7b8a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mf-axis-label,
+.mf-key-label { fill: #8f9bab; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .mf-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mf-mode,
 .mf-next {
@@ -76,3 +81,65 @@ body {
 .mf-mode[aria-pressed="true"] { background: #2b3a52; border-color: #4a7fc1; color: #ffffff; }
 .mf-mode:hover,
 .mf-next:hover { background: #1d2531; color: #eaecf0; }
+
+/* ---- Live table --------------------------------------------------------- */
+.live-table {
+  margin: 0; display: flex; flex-direction: column; gap: 10px;
+  width: 100%;
+}
+.lt-scroll {
+  overflow: auto; max-height: 340px;
+  background: #151a22; /* VIZ_PANEL */
+  border: 1px solid #2a303b; /* VIZ_GRID */
+  border-radius: 6px;
+}
+.lt-table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  table-layout: fixed;
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.lt-table th {
+  position: sticky; top: 0; z-index: 1;
+  height: 26px; padding: 0 10px;
+  background: #11151d;
+  color: #9aa4b2; /* muted label ink, 7.25:1 on the header */
+  font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: .04em; text-transform: uppercase;
+  text-align: right; white-space: nowrap;
+  border-bottom: 1px solid #2a303b;
+}
+.lt-table th[data-column="symbol"],
+.lt-table th[data-column="side"] { text-align: left; }
+.lt-sort { color: #8f9bab; margin-left: 4px; }
+.lt-table td {
+  height: 24px; padding: 0 10px;
+  text-align: right; white-space: nowrap;
+  color: #c6d4e4;
+  border-bottom: 1px solid #1d2330; /* hairline */
+}
+.lt-table tbody tr:last-child td { border-bottom: none; }
+.lt-table td[data-cell="symbol"] {
+  text-align: left; color: #eaecf0; font-weight: 600; letter-spacing: .02em;
+}
+.lt-table td[data-cell="side"] { text-align: left; }
+.lt-badge {
+  display: inline-block; min-width: 36px; padding: 0 5px;
+  border-radius: 3px; font-size: 10px; line-height: 16px;
+  letter-spacing: .05em; text-align: center;
+  /* Neutral on purpose: green/red is reserved for P&L. */
+  color: #c6d4e4; background: rgba(198, 212, 228, .08);
+  border: 1px solid rgba(198, 212, 228, .24);
+}
+.lt-ink { font-weight: 500; }
+.lt-controls { display: flex; align-items: center; gap: 8px; }
+.lt-btn {
+  appearance: none;
+  border: 1px solid #2a3345; border-radius: 6px;
+  background: #151b26; color: #c6d4e4;
+  font: 11px ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 6px 10px; cursor: pointer;
+}
+.lt-btn:hover { background: #1d2531; color: #eaecf0; }
+.lt-btn[aria-pressed="true"] { background: #2b3a52; border-color: #4a7fc1; color: #ffffff; }
+.lt-stamp { color: #8f9bab; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; margin-left: auto; }

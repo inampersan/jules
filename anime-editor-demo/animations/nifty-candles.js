@@ -54,11 +54,11 @@ export function mountNiftyCandles(container) {
   const MAS = [
     { period: 20, ink: "#7DD3FC", dash: "", id: "ma 20 line" },
     { period: 50, ink: "#8C9BAA", dash: "5 3", id: "ma 50 line" },
-    { period: 200, ink: "#C6D4E4", dash: "1 3", id: "ma 200 line" },
+    { period: 200, ink: "#B48CEA", dash: "1 3", id: "ma 200 line" },
   ].map((m) => ({ ...m, values: maOf(m.period) }));
 
-  // IST date label for a UTC stamp.
-  const dayLabel = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+  // IST date label for a UTC stamp. en-US keeps September as "Sep", not "Sept".
+  const dayLabel = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
 
   // ---- grid + price axis ---------------------------------------------------
   const gridG = el("g", { class: "grid" });
@@ -98,7 +98,11 @@ export function mountNiftyCandles(container) {
       if (i < offset || v == null) return;
       d += `${d ? "L" : "M"} ${x(i - offset).toFixed(1)} ${y(v).toFixed(1)} `;
     });
-    const path = el("path", { class: "ma-line", d, fill: "none", stroke: ma.ink, "stroke-width": 1.5, "stroke-dasharray": 1, pathLength: 1, "data-period": ma.period });
+    const path = el("path", { class: "ma-line", d, fill: "none", stroke: ma.ink, "stroke-width": 1.5, pathLength: 1, "data-period": ma.period });
+    // The draw-in needs a single full-length dash; the CSS no longer sets it,
+    // so it lives inline until onComplete swaps in the final dash pattern.
+    path.style.strokeDasharray = "1";
+    path.style.strokeDashoffset = "1";
     svg.appendChild(path);
   }
 
@@ -166,7 +170,13 @@ export function mountNiftyCandles(container) {
       ease: "inOutSine",
       onComplete: () => {
         const path = svg.querySelector(`.ma-line[data-period="${ma.period}"]`);
-        if (path) path.setAttribute("stroke-dasharray", ma.dash || "none");
+        if (path) {
+          // pathLength normalised the draw; drop it so the dash pattern is in
+          // real path units, then apply the final pattern inline.
+          path.removeAttribute("pathLength");
+          path.style.strokeDasharray = ma.dash || "none";
+          path.style.strokeDashoffset = "0";
+        }
       },
     });
   }

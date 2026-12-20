@@ -13,14 +13,15 @@
       .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; }
       .title { margin: 0; font-size: 15px; font-weight: 600; color: #eaecf0; }
       .title span { color: #8c9baa; font-weight: 400; }
-      .hint { font-size: 11px; color: #6f7b8a; margin: 0; }
+      .hint { font-size: 11px; color: #8c9baa; margin: 0; }
       svg { display: block; overflow: visible; }
 
       .grid-line { stroke: #1d2330; stroke-width: 1; transform-box: fill-box; transform-origin: left center; }
-      .axis-label, .legend-label { fill: #6f7b8a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .axis-label, .legend-label { fill: #8c9baa; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
       .legend-label { fill: #8c9baa; }
       .candle, .vol-bar, .price-dot { transform-box: fill-box; transform-origin: bottom; }
-      .ma-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+      /* .ma-line dash/offset is set inline by animations/nifty-candles.js so the
+         final MA20/50/200 patterns are not overridden by CSS. */
       .price-dot { transform-origin: center; }
     </style>
   </head>
