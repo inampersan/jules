@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>NIFTY candles - Anime.js editor demo</title>
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0; min-height: 100vh; display: grid; place-items: center;
+        background: #0b0e14; color: #eaecf0;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .stage { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; }
+      .title { margin: 0; font-size: 15px; font-weight: 600; color: #eaecf0; }
+      .title span { color: #8c9baa; font-weight: 400; }
+      .hint { font-size: 11px; color: #6f7b8a; margin: 0; }
+      svg { display: block; overflow: visible; }
+
+      .grid-line { stroke: #1d2330; stroke-width: 1; transform-box: fill-box; transform-origin: left center; }
+      .axis-label, .legend-label { fill: #6f7b8a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .legend-label { fill: #8c9baa; }
+      .candle, .vol-bar, .price-dot { transform-box: fill-box; transform-origin: bottom; }
+      .ma-line { stroke-dasharray: 1; stroke-dashoffset: 1; }
+      .price-dot { transform-origin: center; }
+    </style>
+  </head>
+  <body>
+    <main class="stage">
+      <h1 class="title">NIFTY 50 <span>· 1D · MA 20 / 50 / 200</span></h1>
+      <svg id="chart" viewBox="0 0 720 420" width="720" height="420" role="img" aria-label="Animated NIFTY candlestick chart with moving average and volume"></svg>
+      <p class="hint">Edit the animations in the Anime.js editor - every animation has an id.</p>
+    </main>
+    <script type="module" src="./animation.js"></script>
+  </body>
+</html>
