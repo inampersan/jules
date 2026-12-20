@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Animation gallery - Anime.js editor demo</title>
+  </head>
+  <body>
+    <main class="gallery">
+      <header class="gallery-head">
+        <h1>Animation gallery</h1>
+        <p>Every animation we build, mounted in one editable place. Each animation registers a unique id in the Anime.js editor.</p>
+      </header>
+
+      <section class="gallery-section" data-section="nifty">
+        <h2>NIFTY candles</h2>
+        <p class="section-note">Daily NIFTY candles with MA20/50/200, a price axis and a pulsing last-price marker.</p>
+        <div class="mount" id="mount-nifty"></div>
+      </section>
+
+      <section class="gallery-section" data-section="pattern-card">
+        <h2>Pattern grid card</h2>
+        <p class="section-note">A pattern card entrance: mini candles with MA20/50/200, bodies rising on a stagger and MA strokes drawing in.</p>
+        <div class="mount" id="mount-card"></div>
+      </section>
+
+      <section class="gallery-section" data-section="money-flow">
+        <h2>Money flow</h2>
+        <p class="section-note">Inflow / outflow / net bars tweened through proxy objects, with superseded tweens cancelled.</p>
+        <div class="mount" id="mount-flow"></div>
+      </section>
+    </main>
+    <script type="module" src="./gallery.js"></script>
+  </body>
+</html>
