@@ -27,7 +27,7 @@ function mulberry32(seed) {
 }
 
 const SERIES_LENGTH = 240;
-const WINDOW = 60;
+const WINDOW = 20;
 const VIEW_W = 300;
 const VIEW_H = 120;
 const LEGEND_H = 16;
@@ -78,17 +78,16 @@ export function mountPatternGridCard(container) {
   const closes = candles.map((c) => c.close);
   const averages = MAS.map((ma) => ({ ...ma, values: movingAverage(closes, ma.period) }));
 
-  // ---- price scale over the window candles and the visible MA values -------
+  // ---- price scale over the window candles only (MA lines may overshoot and
+  // are clamped when drawn, so a lagging MA200 cannot squash the candles) ----
   const prices = [];
   for (const candle of visible) prices.push(candle.high, candle.low);
-  for (const average of averages) {
-    for (let i = start; i < average.values.length; i++) {
-      if (average.values[i] != null) prices.push(average.values[i]);
-    }
-  }
   let min = Math.min(...prices);
   let max = Math.max(...prices);
   if (max === min) max = min + 1;
+  const span = max - min;
+  min -= span * 0.06;
+  max += span * 0.06;
 
   const plotTop = LEGEND_H + PADDING;
   const plotBottom = VIEW_H - PADDING;
@@ -138,7 +137,7 @@ export function mountPatternGridCard(container) {
       x: center - bodyWidth / 2,
       y: Math.min(openY, closeY),
       width: bodyWidth,
-      height: Math.max(1, Math.abs(openY - closeY)),
+      height: Math.max(2, Math.abs(openY - closeY)),
       fill: ink,
     }));
   });
@@ -149,7 +148,8 @@ export function mountPatternGridCard(container) {
     for (let i = start; i < average.values.length; i++) {
       const value = average.values[i];
       if (value == null) continue;
-      d += `${d ? "L" : "M"}${xFor(i).toFixed(2)} ${yFor(value).toFixed(2)}`;
+      const clamped = Math.max(min, Math.min(max, value));
+      d += `${d ? "L" : "M"}${xFor(i).toFixed(2)} ${yFor(clamped).toFixed(2)}`;
     }
     svgEl.appendChild(el("path", {
       "data-card-ma": average.period,
